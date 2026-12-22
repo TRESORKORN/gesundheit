@@ -1,16 +1,18 @@
 /* Bei JEDER Änderung an der App diese Nummer erhöhen,
    sonst zeigen die iPhones weiter die alte Version. */
-const VERSION = 1;
+const VERSION = 2;
 
 const CACHE = 'gesundheit-v' + VERSION;
 const DATEIEN = [
-  './', './index.html', './style.css', './data.js', './logik.js', './app.js', './manifest.json',
-  './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png'
+  './', './index.html', './style.css', './data.js', './logik.js', './app.js', './manifest.json'
 ];
+/* Fehlt ein Icon, soll die App trotzdem offline funktionieren */
+const ICONS = ['./apple-touch-icon.png', './icon-192.png', './icon-512.png'];
+const frisch = d => new Request(d, { cache: 'reload' });
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)
-    .then(c => c.addAll(DATEIEN.map(d => new Request(d, { cache: 'reload' }))))
+    .then(c => Promise.all([c.addAll(DATEIEN.map(frisch)), ...ICONS.map(i => c.add(frisch(i)).catch(() => {}))]))
     .then(() => self.skipWaiting()));
 });
 

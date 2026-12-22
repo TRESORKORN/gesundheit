@@ -5,7 +5,7 @@ const NAMEN = { steffen: 'Steffen', elena: 'Elena' };
 const ARTEN = { bodyweight: 'Bodyweight', studio: 'Studio' };
 const leer = () => ({
   studio: false, workouts: [], ex: {}, stufen: {}, plaene: [], uebungen: [],
-  aktiv: { bodyweight: 'std-bodyweight', studio: 'std-studio' }, koerper: [], gelesen: [], pauseFuer: null
+  aktiv: { bodyweight: 'std-bodyweight', studio: 'std-studio' }, koerper: [], wissen: [], gelesen: [], pauseFuer: null
 });
 let db = { v: 1, person: null, daten: { steffen: leer(), elena: leer() }, laufend: null };
 try {
@@ -35,6 +35,7 @@ const alleUebungen = () => [...UEBUNGEN, ...P.uebungen];
 const ueb = name => alleUebungen().find(u => u.name === name);
 const stand = name => P.ex[name] || {};
 const leiterVon = name => LEITERN.find(l => l.variante === name)?.leiter || null;
+const leiterZu = name => leiterVon(name) || leiterVon(name + ' mit Zusatzgewicht');
 const mitKg = (name, kg) => kg > 0 ? `${name} mit ${zahl(kg)} kg` : name;
 const pauseText = p => p ? `${zahl(p)} Min.` : '–';
 const mehrzahl = (n, e, m) => `${n} ${n === 1 ? e : m}`;
@@ -43,7 +44,7 @@ const svg = (d, k = '') => `<svg class="i ${k}" viewBox="0 0 24 24" aria-hidden=
 const ICON = {
   heute: svg('<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>'),
   plaene: svg('<path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>'),
-  ernaehrung: svg('<path d="M12 8c-2-2-8-2-8 4 0 5 4 9 6 9 1 0 1-.6 2-.6s1 .6 2 .6c2 0 6-4 6-9 0-6-6-6-8-4zM12 8c0-3 1-5 4-5"/>'),
+  wissen: svg('<path d="M12 6c-2-1.5-5-2-9-2v14c4 0 7 .5 9 2 2-1.5 5-2 9-2V4c-4 0-7 .5-9 2zM12 6v14"/>'),
   ich: svg('<circle cx="12" cy="8" r="4.5"/><path d="M4 21c0-4.5 3.5-7 8-7s8 2.5 8 7"/>'),
   zurueck: svg('<path d="M15 4l-8 8 8 8"/>'), weiter: svg('<path d="M9 5l7 7-7 7"/>', 'pfeil'),
   hoch: svg('<path d="M12 20V5M5 12l7-7 7 7"/>'), runter: svg('<path d="M12 4v15M5 12l7 7 7-7"/>'),
@@ -59,10 +60,12 @@ function toast(t) {
   clearTimeout(toastUhr); toastUhr = setTimeout(() => { e.className = ''; }, 3200);
 }
 let dialogJa = null;
-function frage(text, ja, nein, cb) {
+function frage(text, ja, nein, cb, jaZuerst) {
+  const knoepfe = [['dialogNein', nein], ['dialogJa', ja]];
+  if (jaZuerst) knoepfe.reverse();
   dialogJa = cb;
   $('#dialog').innerHTML = `<div class="box" role="alertdialog" aria-modal="true" aria-labelledby="dt"><p id="dt">${esc(text)}</p>
-    <button class="knopf" data-a="dialogNein">${esc(nein)}</button><button class="knopf zwei" data-a="dialogJa">${esc(ja)}</button></div>`;
+    ${knoepfe.map(([a, t], k) => `<button class="knopf ${k ? 'zwei' : ''}" data-a="${a}">${esc(t)}</button>`).join('')}</div>`;
   $('#dialog').hidden = false;
   $('#dialog button').focus();
 }
@@ -85,6 +88,30 @@ function stufeWechseln(alt, neu) {
     });
   }
   P.ex[neu] = {};                          // neue Stufe = neuer Kennenlern-Test
+}
+
+/* Stufe selbst festlegen: gilt für alle Pläne der Person */
+const MIT = ' mit Zusatzgewicht';
+function meineStufe(leiter) {
+  for (const p of [aktiverPlan('bodyweight'), aktiverPlan('studio'), planHolen('std-bodyweight')]) for (const e of p.einheiten) for (const it of e.items) {
+    const n = it.wahl ? null : uebImPlan(p, it);
+    if (n && leiterZu(n) === leiter) return stand(n).zusatz > 0 ? n + MIT : n;
+  }
+  return null;
+}
+function stufeFestlegen(variante) {
+  const leiter = leiterVon(variante), zusatz = variante.endsWith(MIT), name = variante.replace(MIT, ''), alt = stand(name);
+  for (const p of plaene()) for (const e of p.einheiten) {
+    const passend = e.items.filter(it => !it.wahl && leiterZu(uebImPlan(p, it)) === leiter);
+    if (!passend.length || passend.some(it => uebImPlan(p, it) === name)) continue;
+    if (istStd(p)) P.stufen[passend[0].uebung] = name; else passend[0].uebung = name;
+  }
+  P.ex[name] = {};                         // neuer Kennenlern-Test
+  if (zusatz) {                            // mit Hanteln: kleinste Stufe, 10 Wdh. bzw. 70 % der bisherigen Zeit
+    P.ex[name].zusatz = HANTELN[0];
+    if (ueb(name).typ !== 'halten') P.ex[name].ziel = 10;
+    else if (alt.ziel != null) P.ex[name].ziel = Math.max(1, Math.round(alt.ziel * 0.7));
+  }
 }
 
 function naechsteEinheit(plan) {
@@ -122,7 +149,7 @@ function wiedereinstieg() {
 const WIEDER_DA = '<div class="hinweis">Schön, dass du wieder da bist! Wir starten etwas leichter.</div>';
 
 /* ============ Grundgerüst ============ */
-const TABS = [['heute', 'Heute'], ['plaene', 'Pläne'], ['ernaehrung', 'Ernährung'], ['ich', 'Ich']];
+const TABS = [['heute', 'Heute'], ['plaene', 'Pläne'], ['wissen', 'Wissen'], ['ich', 'Ich']];
 function zeigen(nachOben = true) {
   const app = $('#app'), nav = $('#nav');
   document.body.dataset.person = db.person || '';
@@ -469,14 +496,14 @@ function sBibliothek({ ei }) {
     ${ei == null ? '' : '<footer class="unten"><button class="knopf" data-a="zurueck">Fertig</button></footer>'}`;
 }
 function sUebung({ name }) {
-  const u = ueb(name), l = leiterVon(name) || leiterVon(name + ' mit Zusatzgewicht'), kg = stand(name).zusatz;
+  const u = ueb(name), l = leiterZu(name), meine = l && meineStufe(l);
   const link = (n, t) => ueb(n) ? zeile('uebung', n, esc(n), t) : '';
   return kopf(u.name) + `<p class="leise">${esc(u.koerperteil)} · ${esc(u.ort)}<br>${TYPEN[u.typ].name}${u.zusatzgewicht ? ' · Zusatzgewicht möglich' : ''}</p>
     ${u.anleitung ? `<section class="karte"><p>${esc(u.anleitung)}</p></section>` : ''}
     ${u.hinweis ? `<p class="hinw">${esc(u.hinweis)}</p>` : ''}
     ${u.alternative ? `<div class="karte liste">${link(u.alternative, 'Alternative')}</div>` : ''}
     ${l ? `<h2 class="abschnitt">Stufen</h2><ol class="karte leiter">${LEITERN.filter(x => x.leiter === l).map(x =>
-      `<li class="${x.variante === (kg ? name + ' mit Zusatzgewicht' : name) ? 'hier' : ''}"><b>${esc(x.variante)}</b><small>${x.wechsel_bei ? `Nächste Stufe bei ${esc(x.wechsel_bei.replace(' + Hantelstufe', ' (nächste Hantelstufe)'))}` : 'Höchste Stufe'}</small></li>`).join('')}</ol>`
+      `<li class="${x.variante === meine ? 'hier' : ''}"><div><b>${esc(x.variante)}</b><small>${x.wechsel_bei ? `Nächste Stufe bei ${esc(x.wechsel_bei.replace(' + Hantelstufe', ' (nächste Hantelstufe)'))}` : 'Höchste Stufe'}</small></div>${x.variante === meine ? '<span class="marke">Meine Stufe</span>' : `<button data-a="stufeWaehlen" data-v="${esc(x.variante)}" aria-label="${esc(x.variante)} als meine Stufe wählen">Wählen</button>`}</li>`).join('')}</ol>`
       : u.einfacher || u.schwerer ? `<div class="karte liste">${u.einfacher ? link(u.einfacher, 'Leichtere Stufe') : ''}${u.schwerer ? link(u.schwerer, 'Schwerere Stufe') : ''}</div>` : ''}`;
 }
 const TYPWAHL = { wdh: 'Wiederholungen', halten: 'Halten (Sekunden)', klimmzug_kombi: 'Klimmzüge + Halten', geraet_gross: 'Gerät, große Übung', geraet_klein: 'Gerät, kleine Übung', frei: 'Freie Gewichte', cardio: 'Ausdauer (Minuten)' };
@@ -487,12 +514,21 @@ function sEigene(o) {
     <footer class="unten"><button class="knopf" data-a="eigeneSpeichern">Speichern</button></footer>`;
 }
 
-/* ============ Ernährung ============ */
-const sErnaehrung = () => `<h1>Ernährung</h1><div class="karte liste">${WISSEN.map(k => zeile('wissen', k.nr, esc(k.titel))).join('')}</div>`;
+/* ============ Wissen ============ */
+const sWissenListe = () => `<h1>Wissen</h1>
+  <button class="knopf zwei" data-a="erkenntnisNeu">${ICON.plus} Eigene Erkenntnis hinzufügen</button>
+  ${P.wissen.length ? `<h2 class="abschnitt">Meine Erkenntnisse</h2><div class="karte liste">${P.wissen.map(k => zeile('wissen', k.nr, esc(k.titel))).join('')}</div><h2 class="abschnitt">Ernährung</h2>` : ''}
+  <div class="karte liste">${WISSEN.map(k => zeile('wissen', k.nr, esc(k.titel))).join('')}</div>`;
+const karte = nr => [...P.wissen, ...WISSEN].find(x => String(x.nr) === String(nr));
 function sWissen({ nr }) {
-  const k = WISSEN.find(x => x.nr === nr);
-  return kopf(k.titel) + `<p class="lesen">${esc(k.text)}</p><section class="tipp"><h2>Tipp</h2><p>${esc(k.tipp)}</p></section>`;
+  const k = karte(nr);
+  return kopf(k.titel) + (k.text ? `<p class="lesen">${esc(k.text)}</p>` : '') + (k.tipp ? `<section class="tipp"><h2>Tipp</h2><p>${esc(k.tipp)}</p></section>` : '') +
+    (P.wissen.includes(k) ? `<div class="paar"><button class="knopf zwei" data-a="erkenntnisBearbeiten" data-v="${k.nr}">Bearbeiten</button><button class="knopf zwei" data-a="erkenntnisLoeschen" data-v="${k.nr}">Löschen</button></div>` : '');
 }
+const sErkenntnis = o => kopf('Eigene Erkenntnis') + `<label class="block">Titel<input data-o="titel" maxlength="80" value="${esc(o.titel)}"></label>
+  <label class="block">Text<textarea data-o="text" rows="7">${esc(o.text)}</textarea></label>
+  <label class="block">Tipp (freiwillig)<textarea data-o="tipp" rows="3">${esc(o.tipp)}</textarea></label>
+  <footer class="unten"><button class="knopf" data-a="erkenntnisSpeichern">Speichern</button></footer>`;
 
 /* ============ Ich ============ */
 function sIch() {
@@ -525,7 +561,7 @@ function kalender() {
 }
 
 /* Verlauf: Leitern werden zu einer Kurve zusammengefasst */
-const verlaufKey = name => leiterVon(name) || leiterVon(name + ' mit Zusatzgewicht') ? 'L:' + (leiterVon(name) || leiterVon(name + ' mit Zusatzgewicht')) : name;
+const verlaufKey = name => leiterZu(name) ? 'L:' + leiterZu(name) : name;
 function verlauf(key) {
   const p = [];
   for (const w of P.workouts) for (const u of w.uebungen) {
@@ -553,13 +589,19 @@ function fortschritt() {
     <h3>${esc(satz)}</h3>${[...new Set(p.map(x => x.e))].map(e => kurve(p.filter(x => x.e === e), { kg: 'Gewicht (kg)', 'Wdh.': 'Wiederholungen', 'Sek.': 'Sekunden', 'Min.': 'Minuten' }[e] || e, stufen)).join('')}
     ${stufen.length > 1 ? `<ol class="stufen">${stufen.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}</section>`;
 }
+const WERTE = { kg: ['Gewicht', 'kg'], cm: ['Bauchumfang', 'cm'], vo2: ['VO₂max', 'ml/kg/min'] };
 function koerper() {
   const d = new Date(), heute = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const reihe = k => P.koerper.filter(x => x[k] != null).map(x => ({ t: new Date(x.d + 'T12:00').getTime(), v: x[k], e: k === 'kg' ? 'kg' : 'cm' }));
-  const c = (k, n) => { const r = reihe(k); return r.length ? `<h3>${n}: ${zahl(r[r.length - 1].v)} ${r[0].e}</h3>${kurve(r, '', [])}` : ''; };
-  return `<section class="karte"><div class="paar"><label class="block">Gewicht (kg)<input id="k-kg" inputmode="decimal" autocomplete="off"></label><label class="block">Bauchumfang (cm)<input id="k-cm" inputmode="decimal" autocomplete="off"></label></div>
-    <label class="block">Datum<input id="k-d" type="date" value="${heute}" max="${heute}"></label>
-    <button class="knopf zwei" data-a="koerperSpeichern">Eintragen</button>${c('kg', 'Gewicht')}${c('cm', 'Bauchumfang')}</section>`;
+  const reihe = k => P.koerper.filter(x => x[k] != null).map(x => ({ t: new Date(x.d + 'T12:00').getTime(), v: x[k], e: WERTE[k][1] }));
+  const c = k => { const n = WERTE[k][0]; const r = reihe(k); return r.length ? `<h3>${n}: ${zahl(r[r.length - 1].v)} ${r[0].e}</h3>${kurve(r, '', [])}` : ''; };
+  return `<section class="karte"><div class="paar"><label class="block">Gewicht (kg)<input id="k-kg" inputmode="decimal" autocomplete="off"></label><label class="block">Bauchumfang (cm)<input id="k-cm" inputmode="decimal" autocomplete="off"></label>
+    <label class="block">VO₂max<input id="k-vo2" inputmode="decimal" autocomplete="off"></label><label class="block">Datum<input id="k-d" type="date" value="${heute}" max="${heute}"></label></div>
+    <button class="knopf zwei" data-a="koerperSpeichern">Eintragen</button>${Object.keys(WERTE).map(c).join('')}
+    ${P.koerper.length ? '<button class="knopf zwei" data-a="werte">Einträge ansehen und löschen</button>' : ''}</section>`;
+}
+function sWerte() {
+  return kopf('Einträge') + (P.koerper.length ? [...P.koerper].reverse().map(x => `<h2 class="abschnitt">${datum(x.d + 'T12:00')}</h2><div class="karte liste">${Object.keys(WERTE).filter(k => x[k] != null).map(k =>
+    `<div class="zeile"><span><b>${zahl(x[k])} ${WERTE[k][1]}</b><small>${WERTE[k][0]}</small></span><button class="rund" data-a="wertLoeschen" data-v="${x.d}|${k}" aria-label="${WERTE[k][0]} löschen">${ICON.weg}</button></div>`).join('')}</div>`).join('') : '<p class="leise">Noch keine Einträge.</p>');
 }
 
 /* Liniendiagramm (SVG). Stufenwechsel: Linie unterbrochen, Nummer am Beginn der Stufe */
@@ -594,8 +636,8 @@ function kurve(p, titel, stufen) {
   return `<figure class="kurve" data-k="${kurven.length - 1}">${titel ? `<figcaption>${titel}</figcaption>` : ''}<svg viewBox="0 0 ${B} ${H}" role="img" aria-label="${esc(titel || 'Verlauf')}: zuletzt ${zahl(e.v)} ${esc(e.e)}">${g}<circle class="zeiger" r="7" hidden/></svg><p class="wert"></p></figure>`;
 }
 
-const TABSEITEN = { heute: sHeute, plaene: sPlaene, ernaehrung: sErnaehrung, ich: () => { kurven = []; return sIch(); } };
-const SEITEN = { ergebnis: sErgebnis, nachricht: sNachricht, plan: sPlan, vorlage: sVorlage, editor: sEditor, bibliothek: sBibliothek, uebung: sUebung, eigene: sEigene, wissen: sWissen };
+const TABSEITEN = { heute: sHeute, plaene: sPlaene, wissen: sWissenListe, ich: () => { kurven = []; return sIch(); } };
+const SEITEN = { ergebnis: sErgebnis, nachricht: sNachricht, plan: sPlan, vorlage: sVorlage, editor: sEditor, bibliothek: sBibliothek, uebung: sUebung, eigene: sEigene, wissen: sWissen, erkenntnis: sErkenntnis, werte: sWerte };
 
 /* ============ Aktionen ============ */
 const itemVon = v => { const [ei, k, d] = v.split('|').map(Number); return { liste: E.einheiten[ei].items, k, d, it: E.einheiten[ei].items[k] }; };
@@ -717,15 +759,39 @@ const AKTION = {
     toast(`„${name}“ ist jetzt in der Bibliothek.`);
   },
 
-  wissen(nr) { oeffnen({ s: 'wissen', nr: +nr }); },
+  wissen(nr) { oeffnen({ s: 'wissen', nr }); },
+  erkenntnisNeu() { oeffnen({ s: 'erkenntnis', nr: null, titel: '', text: '', tipp: '' }); },
+  erkenntnisBearbeiten(nr) { const { titel, text, tipp } = karte(nr); oeffnen({ s: 'erkenntnis', nr, titel, text, tipp }); },
+  erkenntnisSpeichern() {
+    const o = seite.stapel[seite.stapel.length - 1], neu = { titel: o.titel.trim(), text: o.text.trim(), tipp: o.tipp.trim() };
+    if (!neu.titel) return toast('Bitte einen Titel eintippen.');
+    if (o.nr) Object.assign(karte(o.nr), neu); else P.wissen.unshift({ nr: 'e' + Date.now(), ...neu });
+    sichern(); zurueck(); toast('Gespeichert.');
+  },
+  erkenntnisLoeschen(nr) {
+    frage('Diese Erkenntnis löschen?', 'Löschen', 'Behalten', () => { P.wissen = P.wissen.filter(k => k.nr !== nr); sichern(); zurueck(); });
+  },
+  stufeWaehlen(v) {
+    const test = !(v.endsWith(MIT) && (ueb(v.replace(MIT, '')).typ !== 'halten' || stand(v.replace(MIT, '')).ziel != null));
+    frage(`„${v}“ als deine Stufe festlegen? Das gilt für alle deine Pläne. ${test ? 'Beim nächsten Training machst du dafür einen neuen Kennenlern-Test.' : `Du startest mit ${HANTELN[0]} kg.`}`, 'Festlegen', 'Nicht ändern', () => { stufeFestlegen(v); sichern(); zeigen(false); toast('Deine Stufe ist festgelegt.'); }, true);
+  },
+  werte() { oeffnen({ s: 'werte' }); },
+  wertLoeschen(v) {
+    const [d, k] = v.split('|'), x = P.koerper.find(e => e.d === d);
+    frage(`${WERTE[k][0]} ${zahl(x[k])} ${WERTE[k][1]} vom ${datum(d + 'T12:00')} löschen?`, 'Löschen', 'Behalten', () => {
+      delete x[k];
+      P.koerper = P.koerper.filter(e => Object.keys(WERTE).some(w => e[w] != null));
+      sichern(); zeigen(false);
+    });
+  },
   monat(d) { const m = F.monat ? new Date(F.monat) : new Date(); F.monat = new Date(m.getFullYear(), m.getMonth() + +d, 1).getTime(); zeigen(false); },
   studio() { P.studio = !P.studio; sichern(); zeigen(false); },
   koerperSpeichern() {
-    const kg = lesen($('#k-kg').value), cm = lesen($('#k-cm').value), d = $('#k-d').value;
-    if (!d || (!kg && !cm)) return toast('Bitte Gewicht oder Bauchumfang eintragen.');
+    const kg = lesen($('#k-kg').value), cm = lesen($('#k-cm').value), vo2 = lesen($('#k-vo2').value), d = $('#k-d').value;
+    if (!d || (!kg && !cm && !vo2)) return toast('Bitte mindestens einen Wert eintragen.');
     let x = P.koerper.find(e => e.d === d);
     if (!x) { x = { d }; P.koerper.push(x); P.koerper.sort((a, b) => a.d < b.d ? -1 : 1); }
-    if (kg) x.kg = kg; if (cm) x.cm = cm;
+    if (kg) x.kg = kg; if (cm) x.cm = cm; if (vo2) x.vo2 = vo2;
     sichern(); zeigen(false); toast('Eingetragen.');
   }
 };
@@ -748,6 +814,7 @@ document.addEventListener('input', ev => {
     if (v != null && e.dataset.f !== 'kg') v = Math.round(v);
     eingabeSetzen(e.dataset.f, v); trainingSichern();
   } else if (e.id === 'suche') { F.suche = e.value; $('#bibliste').innerHTML = bibListe(); }
+  else if (e.dataset.o) o[e.dataset.o] = e.value;
   else if (e.id === 'planname') E.name = e.value;
   else if (e.id === 'eigenname') o.name = e.value;
 });
@@ -768,4 +835,9 @@ if (S && (!P || Date.now() - S.akt > 6 * 36e5)) { S = null; db.laufend = null; s
 if (P) nachrichtPruefen();
 zeigen();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && P && !S && !seite.stapel.length && seite.tab === 'heute') zeigen(false); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('service-worker.js').catch(() => {});
+/* Offline-Betrieb; beim Öffnen und Zurückkehren sofort nach einer neuen Version suchen */
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('service-worker.js', { updateViaCache: 'none' }).then(r => {
+  const suchen = () => { if (!document.hidden && navigator.onLine) r.update().catch(() => {}); };
+  suchen();
+  document.addEventListener('visibilitychange', suchen);
+}).catch(() => {});

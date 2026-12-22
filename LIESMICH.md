@@ -8,14 +8,14 @@ Die App besteht nur aus diesen Dateien. Es gibt keinen Server, keine Konten und 
 | `app.js` | Bildschirme und Bedienung |
 | `logik.js` | Steigerungslogik und Wochenziel |
 | `data.js` | Übungen, Stufen, Wissenskarten, Pläne, Nachrichten |
-| `manifest.json`, `service-worker.js`, `icons/` | Installation und Offline-Betrieb |
+| `manifest.json`, `service-worker.js`, Icons (`.png`) | Installation und Offline-Betrieb |
 
 ## 1. Kostenlos auf GitHub Pages online stellen
 
 1. Auf <https://github.com> kostenlos registrieren bzw. anmelden.
 2. Oben rechts **+ → New repository**. Name z. B. `gesundheit`, Sichtbarkeit **Public**, dann **Create repository**.
 3. Auf der leeren Seite **uploading an existing file** anklicken.
-4. Die ZIP-Datei entpacken und den **Inhalt** des Ordners `gesundheit` ins Browserfenster ziehen, also alle Dateien und den Ordner `icons`. `index.html` muss ganz oben liegen, nicht in einem Unterordner.
+4. Die ZIP-Datei entpacken und den **Inhalt** des Ordners `gesundheit` ins Browserfenster ziehen. Alle Dateien liegen direkt nebeneinander, es gibt keine Unterordner.
 5. **Commit changes** anklicken.
 6. **Settings → Pages**. Bei *Source* **Deploy from a branch**, bei *Branch* **main** und **/ (root)** wählen, dann **Save**.
 7. Nach ein bis zwei Minuten steht dort die Adresse: `https://DEIN-NAME.github.io/gesundheit/`
@@ -37,9 +37,11 @@ Warum erst installieren? Safari und die App auf dem Home-Bildschirm haben getren
 ## 3. Änderungen einspielen
 
 1. Die gewünschte Datei ändern, z. B. einen Text in `data.js`.
-2. In `service-worker.js` die Zahl um eins erhöhen: `const VERSION = 1;` → `const VERSION = 2;`
+2. In `service-worker.js` die Zahl um eins erhöhen: z. B. `const VERSION = 2;` → `const VERSION = 3;`
    Ohne diesen Schritt zeigen die iPhones weiter die alte, gespeicherte Version.
 3. Beide Dateien auf GitHub hochladen: im Repository **Add file → Upload files**, gleichnamige Dateien werden ersetzt. Oder die Datei direkt dort öffnen und mit dem Stift bearbeiten.
-4. Ein bis zwei Minuten warten. Auf dem iPhone die App mit Internet öffnen, ganz schließen (nach oben wegwischen) und noch einmal öffnen. Beim zweiten Öffnen ist die neue Version da.
+4. Ein bis zwei Minuten warten. Auf dem iPhone die App mit Internet öffnen, etwa zehn Sekunden offen lassen, ganz schließen (nach oben wegwischen) und noch einmal öffnen. Beim zweiten Öffnen ist die neue Version da.
 
-Die Trainingsdaten bleiben dabei erhalten. Namen von Übungen in `data.js` bitte nicht nachträglich ändern, denn daran hängt der gespeicherte Fortschritt.
+**Ausnahme Icon:** Das iPhone übernimmt das App-Icon nur beim Hinzufügen zum Home-Bildschirm. Ein geändertes Icon erscheint erst, wenn man die App entfernt und neu hinzufügt. Dabei gehen die Daten auf diesem iPhone verloren.
+
+Die Trainingsdaten bleiben bei normalen Änderungen erhalten. Namen von Übungen in `data.js` bitte nicht nachträglich ändern, denn daran hängt der gespeicherte Fortschritt.
